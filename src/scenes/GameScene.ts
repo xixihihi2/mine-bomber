@@ -165,6 +165,8 @@ export class GameScene extends Phaser.Scene {
     S: Phaser.Input.Keyboard.Key;
     D: Phaser.Input.Keyboard.Key;
   };
+  /** 物理按键（e.code）状态：中文输入法开着时 Phaser 的 keyCode 会变成 229，靠这个兜底 */
+  private pressedCodes = new Set<string>();
   private menuKeys: Phaser.Input.Keyboard.Key[] = [];
   private keyMelee!: Phaser.Input.Keyboard.Key;
   private keyBarrier!: Phaser.Input.Keyboard.Key;
@@ -873,6 +875,20 @@ export class GameScene extends Phaser.Scene {
     kb.on('keydown-R', () => {
       if (this.dead) this.scene.restart();
     });
+
+    // 中文输入法开启时，WASD 会被输入法吃掉（keyCode 变成 229），
+    // 这里用 event.code（物理键位）单独记一份状态，保证移动永远可用。
+    const trackDown = (e: KeyboardEvent) => this.pressedCodes.add(e.code);
+    const trackUp = (e: KeyboardEvent) => this.pressedCodes.delete(e.code);
+    const clearKeys = () => this.pressedCodes.clear();
+    window.addEventListener('keydown', trackDown);
+    window.addEventListener('keyup', trackUp);
+    window.addEventListener('blur', clearKeys);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      window.removeEventListener('keydown', trackDown);
+      window.removeEventListener('keyup', trackUp);
+      window.removeEventListener('blur', clearKeys);
+    });
   }
 
   private createActionKeys(): void {
@@ -955,23 +971,32 @@ export class GameScene extends Phaser.Scene {
 
   private humanDir(): { dx: number; dy: number } {
     const v = this.views[HUMAN];
-    if (this.keys.W.isDown) {
+    const held = (code: string) => this.pressedCodes.has(code) || this.keysDown(code);
+    if (held('KeyW')) {
       v.facing = { dx: 0, dy: -1 };
       return v.facing;
     }
-    if (this.keys.S.isDown) {
+    if (held('KeyS')) {
       v.facing = { dx: 0, dy: 1 };
       return v.facing;
     }
-    if (this.keys.A.isDown) {
+    if (held('KeyA')) {
       v.facing = { dx: -1, dy: 0 };
       return v.facing;
     }
-    if (this.keys.D.isDown) {
+    if (held('KeyD')) {
       v.facing = { dx: 1, dy: 0 };
       return v.facing;
     }
     return { dx: 0, dy: 0 };
+  }
+
+  private keysDown(code: string): boolean {
+    if (code === 'KeyW') return this.keys.W.isDown;
+    if (code === 'KeyA') return this.keys.A.isDown;
+    if (code === 'KeyS') return this.keys.S.isDown;
+    if (code === 'KeyD') return this.keys.D.isDown;
+    return false;
   }
 
   private movePlayer(p: PlayerState, dx: number, dy: number, dt: number): void {
